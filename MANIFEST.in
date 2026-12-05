@@ -1,0 +1,3 @@
+include hiob_core/native/Cargo.toml hiob_core/native/Cargo.lock
+recursive-include hiob_core/native/src *.rs
+prune hiob_core/native/target
