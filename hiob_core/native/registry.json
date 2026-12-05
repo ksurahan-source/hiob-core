@@ -1,0 +1,180 @@
+{
+  "_QWEN_MAX_MODEL": "qwen3.7-max",
+  "_QWEN_PLUS_MODEL": "qwen3.7-plus",
+  "SCRIPT_MODELS": {
+    "claude": {
+      "id": "claude",
+      "label": "Claude (Opus 4.8)",
+      "provider": "anthropic",
+      "model": "claude-opus-4-8",
+      "env": "ANTHROPIC_API_KEY",
+      "status": "live"
+    },
+    "gpt": {
+      "id": "gpt",
+      "label": "GPT-4o",
+      "provider": "openai",
+      "model": "gpt-4o",
+      "env": "OPENAI_API_KEY",
+      "status": "live"
+    },
+    "qwen": {
+      "id": "qwen",
+      "label": "Qwen (3.7-max · Tokyo)",
+      "provider": "qwen",
+      "model": "qwen3.7-max",
+      "env": "DASHSCOPE_API_KEY",
+      "status": "live",
+      "base_url_env": "QWEN_OPENAI_BASE",
+      "base_url_default": "https://ws-15myo7yelloeewav.ap-northeast-1.maas.aliyuncs.com/compatible-mode/v1"
+    }
+  },
+  "DEFAULT_SCRIPT_MODEL": "qwen",
+  "_SCRIPT_ALIASES": {
+    "claude-opus-4-8": "claude",
+    "opus": "claude",
+    "anthropic": "claude",
+    "gpt-4o": "gpt",
+    "gpt4o": "gpt",
+    "openai": "gpt",
+    "chatgpt": "gpt",
+    "qwen": "qwen",
+    "qwen3": "qwen",
+    "qwen3-max": "qwen",
+    "qwen3.7-max": "qwen",
+    "qwen3.7-plus": "qwen"
+  },
+  "INTERPRET_MODELS": {
+    "qwen": {
+      "id": "qwen",
+      "label": "Qwen 3.7 Plus",
+      "provider": "qwen",
+      "model": "qwen3.7-plus",
+      "env": "DASHSCOPE_API_KEY",
+      "status": "live"
+    },
+    "sonnet": {
+      "id": "sonnet",
+      "label": "Claude (Sonnet 4.6)",
+      "provider": "anthropic",
+      "model": "claude-sonnet-4-6",
+      "env": "ANTHROPIC_API_KEY",
+      "status": "live"
+    },
+    "gpt_mini": {
+      "id": "gpt_mini",
+      "label": "GPT-4o mini",
+      "provider": "openai",
+      "model": "gpt-4o-mini",
+      "env": "OPENAI_API_KEY",
+      "status": "live"
+    }
+  },
+  "DEFAULT_INTERPRET_MODEL": "qwen",
+  "_INTERPRET_ALIASES": {
+    "claude-sonnet-4-6": "sonnet",
+    "sonnet": "sonnet",
+    "claude": "sonnet",
+    "anthropic": "sonnet",
+    "gpt-4o-mini": "gpt_mini",
+    "gpt4o-mini": "gpt_mini",
+    "gpt_mini": "gpt_mini",
+    "mini": "gpt_mini",
+    "qwen3.7-plus": "qwen",
+    "qwen": "qwen"
+  },
+  "ASSET_ENGINES": {
+    "openai_image": {
+      "id": "openai_image",
+      "label": "GPT 이미지",
+      "kind": "image",
+      "provider": "openai",
+      "env": "OPENAI_API_KEY",
+      "status": "live"
+    },
+    "seedance_fast": {
+      "id": "seedance_fast",
+      "label": "Seedance (빠름·저가)",
+      "kind": "video",
+      "provider": "piapi",
+      "piapi_model": "seedance",
+      "task_type": "seedance-2-fast",
+      "env": "PIAPI_KEY",
+      "status": "live",
+      "cost_cps": 16
+    },
+    "seedance_hi": {
+      "id": "seedance_hi",
+      "label": "Seedance (고품질)",
+      "kind": "video",
+      "provider": "piapi",
+      "piapi_model": "seedance",
+      "task_type": "seedance-2",
+      "env": "PIAPI_KEY",
+      "status": "live",
+      "cost_cps": 20
+    },
+    "kling": {
+      "id": "kling",
+      "label": "Kling",
+      "kind": "video",
+      "provider": "piapi",
+      "piapi_model": "kling",
+      "task_type": "kling-video",
+      "env": "PIAPI_KEY",
+      "status": "live",
+      "cost_cps": 28,
+      "note": "PiAPI gateway — verify the account has Kling enabled."
+    },
+    "hailuo": {
+      "id": "hailuo",
+      "label": "Hailuo (MiniMax)",
+      "kind": "video",
+      "provider": "piapi",
+      "piapi_model": "hailuo",
+      "task_type": "hailuo-video",
+      "env": "PIAPI_KEY",
+      "status": "live",
+      "cost_cps": 24,
+      "note": "PiAPI gateway — verify the account has Hailuo enabled."
+    },
+    "gemini_image": {
+      "id": "gemini_image",
+      "label": "Gemini 이미지",
+      "kind": "image",
+      "provider": "google",
+      "env": "GEMINI_API_KEY",
+      "status": "needs_key"
+    },
+    "veo": {
+      "id": "veo",
+      "label": "Google Veo",
+      "kind": "video",
+      "provider": "google",
+      "env": "VEO_API_KEY",
+      "status": "needs_key",
+      "cost_cps": 50
+    }
+  },
+  "DEFAULT_ASSET_ENGINE": "openai_image",
+  "STYLE_DEFAULT_ENGINE": {
+    "branded": "openai_image",
+    "ugc": "seedance_fast",
+    "cine": "seedance_hi"
+  },
+  "_ENGINE_ALIASES": {
+    "seedance": "seedance_fast",
+    "seedance_2_fast": "seedance_fast",
+    "seedance_2": "seedance_hi",
+    "seedance_high": "seedance_hi",
+    "openai": "openai_image",
+    "gpt": "openai_image",
+    "gpt_image": "openai_image",
+    "image": "openai_image",
+    "gemini": "gemini_image",
+    "google_veo": "veo",
+    "kling_video": "kling",
+    "hailuo_video": "hailuo",
+    "minimax": "hailuo"
+  }
+}

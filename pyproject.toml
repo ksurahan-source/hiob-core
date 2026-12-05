@@ -24,11 +24,18 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["hiob_core*"]
+include = ["hiob_core", "hiob_core.platform"]
 exclude = ["*.tests", "*.tests.*"]
 
 [[tool.setuptools-rust.ext-modules]]
 target = "hiob_core.engine_cost_sim"
+path = "hiob_core/native/Cargo.toml"
+binding = "PyO3"
+features = ["python"]
+args = ["--locked"]
+
+[[tool.setuptools-rust.ext-modules]]
+target = "hiob_core.model_providers"
 path = "hiob_core/native/Cargo.toml"
 binding = "PyO3"
 features = ["python"]
