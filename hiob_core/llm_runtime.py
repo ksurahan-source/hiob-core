@@ -20,6 +20,10 @@ from ._llm_support import (
     load_prompt,
     load_localized_prompt,
     resolve_model,
+    llm_json,
+    _openai_json,
+    _gemini_json,
+    llm_vision_json,
     llm_json_cached,
     _usage_tokens,
     _completion_result,
@@ -179,19 +183,6 @@ def langfuse_log(
 # --------------------------------------------------------------------
 
 
-def _gemini_json(
-    *, system: str, user: str, model: str, temperature: float | None
-) -> tuple[dict, int, int]:
-    client = _provider_client(model, purpose="llm_json", base_url=_GEMINI_OPENAI_BASE)
-    response = client.chat.completions.create(**_chat_kwargs(
-        system=system,
-        user=user,
-        model=model,
-        temperature=temperature,
-    ))
-    return _completion_result(response)
-
-
 def _qwen_repair_result(
     client: OpenAI,
     *,
@@ -255,124 +246,6 @@ def _qwen_json(
             tokens_in=tokens_in,
             tokens_out=tokens_out,
         )
-
-
-def _openai_json(
-    *,
-    system: str,
-    user: str,
-    model: str,
-    on_partial: Callable[[str], None] | None,
-    temperature: float | None,
-) -> tuple[dict, int, int]:
-    client = _provider_client(model, purpose="llm_json")
-    if on_partial is not None:
-        return _openai_stream_json(
-            client,
-            system=system,
-            user=user,
-            model=model,
-            on_partial=on_partial,
-            temperature=temperature,
-        )
-    response = client.chat.completions.create(**_chat_kwargs(
-        system=system,
-        user=user,
-        model=model,
-        temperature=temperature,
-    ))
-    return _completion_result(response)
-
-
-def llm_json(
-    *,
-    system: str,
-    user: str,
-    model: str,
-    on_partial: Callable[[str], None] | None = None,
-    temperature: float | None = None,
-) -> tuple[dict, int, int]:
-    """Call OpenAI, Anthropic, Gemini, or Qwen; return (parsed_json, tokens_in, tokens_out).
-
-    on_partial(text_so_far) is called with the cumulative stream so the
-    orchestrator can incrementally persist `agent_call.output_preview`
-    for the UI. When None or streaming unavailable, behaves as a normal
-    blocking call.
-
-    temperature: optional temperature for sampling (0.0-2.0). If None, uses model default.
-    """
-    if _is_claude_model(model):
-        return _anthropic_json(system=system, user=user, model=model, temperature=temperature)
-    if model.startswith("gemini"):
-        return _gemini_json(
-            system=system, user=user, model=model, temperature=temperature
-        )
-    if model.startswith("qwen"):
-        return _qwen_json(
-            system=system, user=user, model=model, temperature=temperature
-        )
-    return _openai_json(
-        system=system,
-        user=user,
-        model=model,
-        on_partial=on_partial,
-        temperature=temperature,
-    )
-
-
-def llm_vision_json(*, system: str, user: str, image_urls: list[str], model: str = _QWEN_PLUS_MODEL) -> tuple[dict, int, int]:
-    """VISION — let a vision model SEE image_urls and return JSON. Used so the agent reads the
-    brand's UPLOADED images to understand the brand's own content. Caps at 8 images. Routes to
-    Claude vision when `model` is a claude-* id (LOOP_STUDIO: Opus is the only brain — no gpt-4o
-    analyst); otherwise OpenAI vision (detail='low' keeps cost down)."""
-    urls = [u for u in (image_urls or []) if u][:8]
-    if _is_claude_model(model):
-        return _anthropic_vision_json(system=system, user=user, image_urls=urls, model=model)
-    # QWEN-VISION (founder 2026-07-03 "qwen vl이 opus보다 훨씬 잘한다 — 실험 끝"):
-    # 도쿄 워크스페이스 OpenAI-호환으로 이미지 판독. 텍스트 qwen 분기와 동일 클라이언트 구성,
-    # qwen3.7-plus=네이티브 멀티모달(비전 포함) — 정밀 grounding 필요 시 HIOB_VISION_MODEL로 교체.
-    if model.startswith("qwen"):
-        from hiob_core.model_providers import require_llm_api_key
-        qclient = OpenAI(
-            api_key=require_llm_api_key(model, purpose="llm_vision_json"),
-            base_url=os.environ.get(
-                "QWEN_OPENAI_BASE",
-                _QWEN_OPENAI_BASE,
-            ),
-        )
-        qcontent: list[dict] = [{"type": "text", "text": user}]
-        for url in urls:
-            qcontent.append({"type": "image_url", "image_url": {"url": url}})
-        qresp = qclient.chat.completions.create(
-            model=model,
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": qcontent}],
-            response_format={"type": "json_object"},
-            extra_body={"enable_thinking": False},
-        )
-        qraw = qresp.choices[0].message.content or "{}"
-        qusage = qresp.usage
-        return (
-            _parse_json_object(qraw, source="Qwen vision"),
-            qusage.prompt_tokens if qusage else 0,
-            qusage.completion_tokens if qusage else 0,
-        )
-    from hiob_core.model_providers import require_llm_api_key
-    client = OpenAI(api_key=require_llm_api_key(model, purpose="llm_vision_json"))
-    content: list[dict] = [{"type": "text", "text": user}]
-    for url in urls:
-        content.append({"type": "image_url", "image_url": {"url": url, "detail": "low"}})
-    resp = client.chat.completions.create(
-        model=model,
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": content}],
-        response_format={"type": "json_object"},
-    )
-    raw = resp.choices[0].message.content or "{}"
-    usage = resp.usage
-    return (
-        _parse_json_object(raw, source="OpenAI vision"),
-        usage.prompt_tokens if usage else 0,
-        usage.completion_tokens if usage else 0,
-    )
 
 
 def _anthropic_vision_json(*, system: str, user: str, image_urls: list[str], model: str) -> tuple[dict, int, int]:
