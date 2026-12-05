@@ -29,3 +29,7 @@ jobs:
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - name: Verify Rust library and installed compatibility wheel
         run: ./verify_build.sh
+      - name: Audit the Rust lockfile
+        run: |
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo audit --file hiob_core/native/Cargo.lock
