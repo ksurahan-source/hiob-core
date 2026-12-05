@@ -186,3 +186,6 @@ mod registry {
     use super::*;
     include!("parts/registry.rs");
 }
+mod prompt {
+    include!("parts/prompt.rs");
+}
