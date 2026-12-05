@@ -20,6 +20,8 @@ from ._llm_support import (
     load_prompt,
     load_localized_prompt,
     resolve_model,
+    _langfuse,
+    langfuse_log,
     llm_json,
     _openai_json,
     _gemini_json,
@@ -125,62 +127,6 @@ def _anthropic_repair_json_text(client: Any, *, model: str, raw: str) -> tuple[d
 
 _LANGFUSE_CLIENT = None
 _LANGFUSE_INIT_TRIED = False
-
-
-def _langfuse():
-    global _LANGFUSE_CLIENT, _LANGFUSE_INIT_TRIED
-    if _LANGFUSE_INIT_TRIED:
-        return _LANGFUSE_CLIENT
-    _LANGFUSE_INIT_TRIED = True
-    pk = os.environ.get("LANGFUSE_PUBLIC_KEY")
-    sk = os.environ.get("LANGFUSE_SECRET_KEY")
-    host = os.environ.get("LANGFUSE_HOST", "https://cloud.langfuse.com")
-    if not pk or not sk:
-        return None
-    try:
-        from langfuse import Langfuse  # type: ignore
-        _LANGFUSE_CLIENT = Langfuse(public_key=pk, secret_key=sk, host=host)
-    except Exception:
-        _LANGFUSE_CLIENT = None
-    return _LANGFUSE_CLIENT
-
-
-def langfuse_log(
-    *,
-    trace_id: str | None,
-    role: str,
-    model: str,
-    prompt: str,
-    response: str,
-    tokens_in: int,
-    tokens_out: int,
-    metadata: dict | None = None,
-) -> str | None:
-    """Best-effort send to Langfuse. Returns the trace id (provided or new)."""
-    client = _langfuse()
-    if not client:
-        return trace_id
-    try:
-        trace = client.trace(
-            id=trace_id,
-            name=f"role:{role}",
-            metadata=metadata or {},
-        )
-        trace.generation(
-            name=role,
-            model=model,
-            input=prompt[:4000],
-            output=response[:4000],
-            usage={"input": tokens_in, "output": tokens_out},
-        )
-        return trace.id
-    except Exception:
-        return trace_id
-
-
-# --------------------------------------------------------------------
-# LLM call (sync) — used by the role runner.
-# --------------------------------------------------------------------
 
 
 def _qwen_repair_result(

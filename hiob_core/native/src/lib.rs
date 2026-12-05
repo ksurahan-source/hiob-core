@@ -205,3 +205,6 @@ pub use cache::cache_key;
 
 #[cfg(feature = "python")]
 mod dispatch;
+
+#[cfg(feature = "python")]
+mod tracing;
