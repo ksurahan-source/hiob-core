@@ -108,7 +108,7 @@ fn _require_json_object<'p>(value: Bound<'p, PyAny>, source: &str) -> PyResult<B
     Ok(value)
 }
 #[pyfunction(signature=(raw,*,source))]
-fn _parse_json_object<'p>(
+pub(crate) fn _parse_json_object<'p>(
     py: Python<'p>,
     raw: Option<&str>,
     source: &str,
@@ -127,7 +127,7 @@ fn _chat_messages<'p>(py: Python<'p>, system: &str, user: &str) -> PyResult<Boun
     Ok(messages)
 }
 #[pyfunction(signature=(*,system,user,model,temperature,extra_body=None,stream=false))]
-fn _chat_kwargs<'p>(
+pub(crate) fn _chat_kwargs<'p>(
     py: Python<'p>,
     system: &str,
     user: &str,
@@ -171,5 +171,6 @@ fn _llm_support(m: &Bound<'_, PyModule>) -> PyResult<()> {
         _chat_messages,
         _chat_kwargs
     );
+    crate::completion::register(m)?;
     crate::prompts::register(m)
 }

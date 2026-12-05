@@ -21,6 +21,12 @@ from ._llm_support import (
     load_prompt,
     load_localized_prompt,
     resolve_model,
+    _usage_tokens,
+    _completion_result,
+    _stream_chunk_content,
+    _emit_stream_partial,
+    _openai_stream_json,
+    _provider_client,
     estimate_cost_cents,
     cost_line_item,
     _is_claude_model,
@@ -173,28 +179,6 @@ def langfuse_log(
 # --------------------------------------------------------------------
 
 
-def _usage_tokens(usage: Any) -> tuple[int, int]:
-    return (
-        int(getattr(usage, "prompt_tokens", 0) or 0),
-        int(getattr(usage, "completion_tokens", 0) or 0),
-    )
-
-
-def _completion_result(response: Any) -> tuple[dict, int, int]:
-    raw = response.choices[0].message.content or "{}"
-    tokens_in, tokens_out = _usage_tokens(getattr(response, "usage", None))
-    return _parse_json_object(raw, source="OpenAI completion"), tokens_in, tokens_out
-
-
-def _provider_client(model: str, *, purpose: str, base_url: str | None = None) -> OpenAI:
-    from hiob_core.model_providers import require_llm_api_key
-
-    kwargs: dict[str, Any] = {"api_key": require_llm_api_key(model, purpose=purpose)}
-    if base_url is not None:
-        kwargs["base_url"] = base_url
-    return OpenAI(**kwargs)
-
-
 def _gemini_json(
     *, system: str, user: str, model: str, temperature: float | None
 ) -> tuple[dict, int, int]:
@@ -271,59 +255,6 @@ def _qwen_json(
             tokens_in=tokens_in,
             tokens_out=tokens_out,
         )
-
-
-def _stream_chunk_content(chunk: Any) -> str | None:
-    if not chunk.choices or not chunk.choices[0].delta:
-        return None
-    return chunk.choices[0].delta.content
-
-
-def _emit_stream_partial(
-    on_partial: Callable[[str], None], raw_parts: list[str], last_emit: float
-) -> float:
-    now = time.monotonic()
-    if now - last_emit < 0.6:
-        return last_emit
-    try:
-        on_partial("".join(raw_parts)[-2000:])
-    except Exception:
-        pass
-    return now
-
-
-def _openai_stream_json(
-    client: OpenAI,
-    *,
-    system: str,
-    user: str,
-    model: str,
-    on_partial: Callable[[str], None],
-    temperature: float | None,
-) -> tuple[dict, int, int]:
-    stream = client.chat.completions.create(**_chat_kwargs(
-        system=system,
-        user=user,
-        model=model,
-        temperature=temperature,
-        stream=True,
-    ))
-    raw_parts: list[str] = []
-    tokens_in = 0
-    tokens_out = 0
-    last_emit = 0.0
-    for chunk in stream:
-        content = _stream_chunk_content(chunk)
-        if content:
-            raw_parts.append(content)
-            last_emit = _emit_stream_partial(on_partial, raw_parts, last_emit)
-        if getattr(chunk, "usage", None):
-            tokens_in, tokens_out = _usage_tokens(chunk.usage)
-    return (
-        _parse_json_object("".join(raw_parts) or "{}", source="OpenAI stream"),
-        tokens_in,
-        tokens_out,
-    )
 
 
 def _openai_json(
