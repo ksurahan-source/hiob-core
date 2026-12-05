@@ -199,3 +199,6 @@ mod prompts;
 
 #[cfg(feature = "python")]
 mod completion;
+
+mod cache;
+pub use cache::cache_key;

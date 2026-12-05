@@ -171,6 +171,7 @@ fn _llm_support(m: &Bound<'_, PyModule>) -> PyResult<()> {
         _chat_messages,
         _chat_kwargs
     );
+    crate::cache::sdk::register(m)?;
     crate::completion::register(m)?;
     crate::prompts::register(m)
 }
