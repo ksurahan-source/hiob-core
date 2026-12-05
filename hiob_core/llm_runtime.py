@@ -16,6 +16,19 @@ from typing import Any, Callable
 
 from openai import OpenAI
 
+from ._llm_support import (
+    estimate_cost_cents,
+    cost_line_item,
+    _is_claude_model,
+    _claude_cli_model,
+    _strip_json_fence,
+    _parse_json_text,
+    _parse_json_object,
+    _require_json_object,
+    _chat_messages,
+    _chat_kwargs,
+)
+
 _QWEN_PLUS_MODEL = "qwen3.7-plus"
 _QWEN_OPENAI_BASE = (
     "https://ws-15myo7yelloeewav.ap-northeast-1.maas.aliyuncs.com/"
@@ -139,95 +152,11 @@ def resolve_model(role_row: dict | None) -> tuple[str, str]:
     return os.environ.get(env_key, default_model), tier
 
 
-def estimate_cost_cents(model: str, tokens_in: int, tokens_out: int) -> float:
-    """Rough USD-cent cost estimate for budget enforcement.
-
-    Returns FLOAT cents (not int) so that sub-cent calls don't truncate
-    to zero — without this, every short role call rounds to 0¢ and the
-    per-call cost badge shows $0.0000 even though tokens are non-zero.
-
-    Real billing happens at the provider. This is intentionally cheap
-    arithmetic — the goal is to stop runaway loops before they cost
-    real money, not perfect accounting.
-    """
-    # Prices per 1M tokens (USD), approximate as of May 2026.
-    rates = {
-        "gpt-4o-mini":       (0.15, 0.60),
-        "gpt-4o":            (2.50, 10.00),
-        "gpt-4.1-mini":      (0.40, 1.60),
-        "gpt-4.1":           (2.00, 8.00),
-        "gpt-5-mini":        (0.25, 1.00),
-        "gpt-5":             (3.00, 12.00),
-        "gpt-5.5":           (1.50, 6.00),
-        "o4-mini":           (0.30, 1.20),
-        "claude-haiku-4-5":  (0.80, 4.00),
-        "claude-sonnet-4-6": (3.00, 15.00),
-        "claude-opus-4-7":   (5.00, 25.00),
-        "claude-opus-4-8":   (5.00, 25.00),
-    }
-    in_rate, out_rate = rates.get(model, (1.0, 4.0))
-    cents = (
-        (tokens_in / 1_000_000) * in_rate + (tokens_out / 1_000_000) * out_rate
-    ) * 100.0
-    return max(0.0, float(cents))
-
-
-def cost_line_item(model: str, tokens_in: int, tokens_out: int) -> dict:
-    """BFA-5: per-call cost line item for usage_event consumers.
-
-    Returns {model, tokens_in, tokens_out, est_cost} where est_cost is
-    estimate_cost_cents (USD cents float). Additive fields only.
-    """
-    tin = int(tokens_in or 0)
-    tout = int(tokens_out or 0)
-    m = str(model or "")
-    return {
-        "model": m,
-        "tokens_in": tin,
-        "tokens_out": tout,
-        "est_cost": estimate_cost_cents(m, tin, tout),
-    }
-
-
-def _is_claude_model(model: str) -> bool:
-    return str(model or "").lower().startswith("claude")
-
-
 class JsonRepairError(ValueError):
     def __init__(self, message: str, *, tokens_in: int = 0, tokens_out: int = 0):
         super().__init__(message)
         self.tokens_in = int(tokens_in or 0)
         self.tokens_out = int(tokens_out or 0)
-
-
-def _parse_json_text(raw: str) -> dict:
-    raw = (raw or "{}").strip()
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        try:
-            return json.loads(raw, strict=False)
-        except json.JSONDecodeError:
-            pass
-        start = raw.find("{")
-        end = raw.rfind("}")
-        if start >= 0 and end > start:
-            snippet = raw[start : end + 1]
-            try:
-                return json.loads(snippet)
-            except json.JSONDecodeError:
-                return json.loads(snippet, strict=False)
-        raise
-
-
-def _require_json_object(value: Any, *, source: str) -> dict:
-    if not isinstance(value, dict):
-        raise ValueError(f"{source} returned JSON, but not a JSON object")
-    return value
-
-
-def _parse_json_object(raw: str, *, source: str) -> dict:
-    return _require_json_object(_parse_json_text(raw), source=source)
 
 
 def _anthropic_repair_json_text(client: Any, *, model: str, raw: str) -> tuple[dict, int, int]:
@@ -339,36 +268,6 @@ def langfuse_log(
 # --------------------------------------------------------------------
 # LLM call (sync) — used by the role runner.
 # --------------------------------------------------------------------
-
-def _chat_messages(system: str, user: str) -> list[dict[str, str]]:
-    return [
-        {"role": "system", "content": system},
-        {"role": "user", "content": user},
-    ]
-
-
-def _chat_kwargs(
-    *,
-    system: str,
-    user: str,
-    model: str,
-    temperature: float | None,
-    extra_body: dict[str, Any] | None = None,
-    stream: bool = False,
-) -> dict[str, Any]:
-    kwargs: dict[str, Any] = {
-        "model": model,
-        "messages": _chat_messages(system, user),
-        "response_format": {"type": "json_object"},
-    }
-    if temperature is not None:
-        kwargs["temperature"] = temperature
-    if extra_body is not None:
-        kwargs["extra_body"] = extra_body
-    if stream:
-        kwargs["stream"] = True
-        kwargs["stream_options"] = {"include_usage": True}
-    return kwargs
 
 
 def _usage_tokens(usage: Any) -> tuple[int, int]:
@@ -696,25 +595,6 @@ def _claude_cli_command() -> list[str] | None:
         return [claude_path]
     npx_path = shutil.which("npx")
     return [npx_path, "@anthropic-ai/claude-code"] if npx_path else None
-
-
-def _claude_cli_model(model: str) -> str:
-    lowered = model.lower()
-    for family in ("opus", "sonnet", "haiku"):
-        if family in lowered:
-            return family
-    return model
-
-
-def _strip_json_fence(raw_output: str) -> str:
-    cleaned = raw_output.strip()
-    if cleaned.startswith("```json"):
-        cleaned = cleaned[7:]
-    elif cleaned.startswith("```"):
-        cleaned = cleaned[3:]
-    if cleaned.endswith("```"):
-        cleaned = cleaned[:-3]
-    return cleaned.strip()
 
 
 def _run_claude_cli(
