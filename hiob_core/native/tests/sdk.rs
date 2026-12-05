@@ -182,3 +182,7 @@ fn distribution_metadata_and_lock() -> PyResult<()> {
         Ok(())
     })
 }
+mod registry {
+    use super::*;
+    include!("parts/registry.rs");
+}
