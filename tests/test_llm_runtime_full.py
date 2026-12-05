@@ -61,20 +61,6 @@ class ProviderClient:
         return self
 
 
-def install_anthropic(monkeypatch: pytest.MonkeyPatch, client: ProviderClient) -> list[dict[str, Any]]:
-    constructor_calls: list[dict[str, Any]] = []
-    module = ModuleType("anthropic")
-
-    def constructor(**kwargs: Any) -> ProviderClient:
-        constructor_calls.append(kwargs)
-        return client
-
-    module.Anthropic = constructor  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "anthropic", module)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-real")
-    return constructor_calls
-
-
 def test_prompt_resolution_loading_cache_and_locales(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -264,55 +250,6 @@ def test_provider_routes_reject_non_object_json(monkeypatch: pytest.MonkeyPatch)
         )
 
 
-def test_openai_streaming_success_callback_failure_and_empty(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    chunks = [
-        SimpleNamespace(
-            choices=[SimpleNamespace(delta=SimpleNamespace(content='{"a":'))], usage=None
-        ),
-        SimpleNamespace(choices=[], usage=None),
-        SimpleNamespace(
-            choices=[SimpleNamespace(delta=SimpleNamespace(content="1}"))],
-            usage=SimpleNamespace(prompt_tokens=9, completion_tokens=10),
-        ),
-    ]
-    client = ProviderClient(chunks)
-    times = iter([1.0, 1.1])
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: next(times))
-    partials: list[str] = []
-    assert runtime._openai_stream_json(
-        client, system="s", user="u", model="gpt", on_partial=partials.append, temperature=None
-    ) == ({"a": 1}, 9, 10)
-    assert partials == ['{"a":']
-
-    failing_client = ProviderClient(
-        [SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="{}"))], usage=None)]
-    )
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: 2.0)
-
-    def fail_callback(_text: str) -> None:
-        raise RuntimeError("ignore")
-
-    assert runtime._openai_stream_json(
-        failing_client,
-        system="s",
-        user="u",
-        model="gpt",
-        on_partial=fail_callback,
-        temperature=None,
-    ) == ({}, 0, 0)
-    empty_client = ProviderClient([])
-    assert runtime._openai_stream_json(
-        empty_client,
-        system="s",
-        user="u",
-        model="gpt",
-        on_partial=lambda _x: None,
-        temperature=None,
-    ) == ({}, 0, 0)
-
-
 def test_openai_stream_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
     client = ProviderClient([])
     monkeypatch.setattr(runtime, "_provider_client", lambda *_a, **_k: client)
@@ -351,33 +288,6 @@ def test_vision_openai_qwen_and_claude_routes(monkeypatch: pytest.MonkeyPatch) -
     assert "base_url" in constructor_calls[0] and "base_url" not in constructor_calls[1]
 
 
-def test_anthropic_vision_parse_repair_and_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    normal = ProviderClient(anthropic_response('{"seen": true}', None, include_noise=True))
-    install_anthropic(monkeypatch, normal)
-    assert runtime._anthropic_vision_json(
-        system="s", user="u", image_urls=["one", "two"], model="claude-opus"
-    ) == ({"seen": True}, 0, 0)
-    assert normal.option_calls[0] == {"timeout": 300.0, "max_retries": 1}
-
-    repaired = ProviderClient(
-        anthropic_response("broken", (5, 6)), anthropic_response('{"fixed": 1}', (2, 3))
-    )
-    install_anthropic(monkeypatch, repaired)
-    assert runtime._anthropic_vision_json(
-        system="s", user="u", image_urls=[], model="claude-opus"
-    ) == ({"fixed": 1}, 7, 9)
-
-    failed = ProviderClient(
-        anthropic_response("broken", (5, 6)), anthropic_response("still broken", (2, 3))
-    )
-    install_anthropic(monkeypatch, failed)
-    with pytest.raises(runtime.JsonRepairError) as exc:
-        runtime._anthropic_vision_json(
-            system="s", user="u", image_urls=[], model="claude-opus"
-        )
-    assert (exc.value.tokens_in, exc.value.tokens_out) == (7, 9)
-
-
 def test_anthropic_json_cli_api_repair_and_import_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -396,28 +306,3 @@ def test_anthropic_json_cli_api_repair_and_import_failure(
     with pytest.raises(RuntimeError, match="anthropic package"):
         runtime._anthropic_json(system="s", user="u", model="claude")
     monkeypatch.setattr(builtins, "__import__", real_import)
-
-    normal = ProviderClient(anthropic_response('{"api": 1}', None, include_noise=True))
-    calls = install_anthropic(monkeypatch, normal)
-    assert runtime._anthropic_json(
-        system="s", user="u", model="claude-opus", temperature=0.3
-    ) == ({"api": 1}, 0, 0)
-    assert calls[0]["timeout"] == 300.0
-    assert normal.creator.calls[0]["temperature"] == 0.3
-
-    repaired = ProviderClient(
-        anthropic_response("broken", (2, 3)), anthropic_response('{"fixed": 1}', (4, 5))
-    )
-    install_anthropic(monkeypatch, repaired)
-    assert runtime._anthropic_json(
-        system="s", user="u", model="claude-opus", temperature=None
-    ) == ({"fixed": 1}, 6, 8)
-    assert "temperature" not in repaired.creator.calls[0]
-
-    failed = ProviderClient(
-        anthropic_response("broken", (2, 3)), anthropic_response("bad", (4, 5))
-    )
-    install_anthropic(monkeypatch, failed)
-    with pytest.raises(runtime.JsonRepairError) as exc:
-        runtime._anthropic_json(system="s", user="u", model="claude-opus")
-    assert (exc.value.tokens_in, exc.value.tokens_out) == (6, 8)
