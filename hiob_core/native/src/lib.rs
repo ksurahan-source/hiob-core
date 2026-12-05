@@ -202,3 +202,6 @@ mod completion;
 
 mod cache;
 pub use cache::cache_key;
+
+#[cfg(feature = "python")]
+mod dispatch;
