@@ -211,3 +211,6 @@ mod tracing;
 
 #[cfg(feature = "python")]
 mod root;
+
+#[cfg(feature = "python")]
+mod cli;
