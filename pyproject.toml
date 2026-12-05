@@ -96,3 +96,10 @@ path = "hiob_core/native/Cargo.toml"
 binding = "PyO3"
 features = ["python"]
 args = ["--locked"]
+
+[[tool.setuptools-rust.ext-modules]]
+target = "hiob_core.__init__"
+path = "hiob_core/native/Cargo.toml"
+binding = "PyO3"
+features = ["python"]
+args = ["--locked"]
