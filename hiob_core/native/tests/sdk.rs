@@ -192,3 +192,6 @@ mod prompt {
 mod platform {
     include!("parts/platform.rs");
 }
+mod completion {
+    include!("parts/completion.rs");
+}

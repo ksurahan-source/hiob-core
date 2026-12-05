@@ -246,40 +246,6 @@ def test_chat_helpers_provider_client_and_completion(
     ]
 
 
-def test_gemini_qwen_and_openai_nonstream_routes(monkeypatch: pytest.MonkeyPatch) -> None:
-    gemini = ProviderClient(completion('{"gemini": true}', (1, 2)))
-    monkeypatch.setattr(runtime, "_provider_client", lambda *_a, **_k: gemini)
-    assert runtime._gemini_json(system="s", user="u", model="gemini-x", temperature=None) == (
-        {"gemini": True}, 1, 2
-    )
-
-    qwen = ProviderClient(
-        completion('{"qwen": true}', (3, 4)),
-        completion('{"fixed": true}', (5, 6)),
-    )
-    monkeypatch.setattr(runtime, "_provider_client", lambda *_a, **_k: qwen)
-    assert runtime._qwen_json(system="s", user="u", model="qwen-x", temperature=0.1) == (
-        {"qwen": True}, 3, 4
-    )
-    qwen.creator.responses.insert(0, completion("broken", (3, 4)))
-    assert runtime._qwen_json(system="s", user="u", model="qwen-x", temperature=None) == (
-        {"fixed": True}, 8, 10
-    )
-
-    invalid = ProviderClient(completion("[]", (1, 2)))
-    with pytest.raises(runtime.JsonRepairError) as exc:
-        runtime._qwen_repair_result(
-            invalid, model="qwen-x", raw="bad", tokens_in=10, tokens_out=20
-        )
-    assert (exc.value.tokens_in, exc.value.tokens_out) == (11, 22)
-
-    openai = ProviderClient(completion('{"openai": true}', (7, 8)))
-    monkeypatch.setattr(runtime, "_provider_client", lambda *_a, **_k: openai)
-    assert runtime._openai_json(
-        system="s", user="u", model="gpt-x", on_partial=None, temperature=0
-    ) == ({"openai": True}, 7, 8)
-
-
 def test_provider_routes_reject_non_object_json(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError, match="not a JSON object"):
         runtime._completion_result(completion("[]"))
@@ -353,22 +319,13 @@ def test_openai_streaming_success_callback_failure_and_empty(
     ) == ({}, 0, 0)
 
 
-def test_openai_stream_dispatch_and_top_level_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_openai_stream_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
     client = ProviderClient([])
     monkeypatch.setattr(runtime, "_provider_client", lambda *_a, **_k: client)
     monkeypatch.setattr(runtime, "_openai_stream_json", lambda *_a, **_k: ({"stream": 1}, 1, 2))
     assert runtime._openai_json(
         system="s", user="u", model="gpt", on_partial=lambda _x: None, temperature=None
     ) == ({"stream": 1}, 1, 2)
-
-    monkeypatch.setattr(runtime, "_anthropic_json", lambda **_k: ({"route": "a"}, 0, 0))
-    monkeypatch.setattr(runtime, "_gemini_json", lambda **_k: ({"route": "g"}, 0, 0))
-    monkeypatch.setattr(runtime, "_qwen_json", lambda **_k: ({"route": "q"}, 0, 0))
-    monkeypatch.setattr(runtime, "_openai_json", lambda **_k: ({"route": "o"}, 0, 0))
-    assert runtime.llm_json(system="s", user="u", model="claude-x")[0]["route"] == "a"
-    assert runtime.llm_json(system="s", user="u", model="gemini-x")[0]["route"] == "g"
-    assert runtime.llm_json(system="s", user="u", model="qwen-x")[0]["route"] == "q"
-    assert runtime.llm_json(system="s", user="u", model="gpt-x")[0]["route"] == "o"
 
 
 def test_vision_openai_qwen_and_claude_routes(monkeypatch: pytest.MonkeyPatch) -> None:
