@@ -220,3 +220,6 @@ mod qwen;
 
 #[cfg(feature = "python")]
 mod claude;
+
+#[cfg(feature = "python")]
+mod runtime;
