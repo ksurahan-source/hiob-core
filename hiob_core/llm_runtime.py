@@ -20,6 +20,9 @@ from ._llm_support import (
     load_prompt,
     load_localized_prompt,
     resolve_model,
+    _claude_cli_command,
+    _run_claude_cli,
+    _anthropic_cli_json,
     _langfuse,
     langfuse_log,
     llm_json,
@@ -238,71 +241,6 @@ def _anthropic_vision_json(*, system: str, user: str, image_urls: list[str], mod
         tokens_in += repair_in
         tokens_out += repair_out
     return (parsed, tokens_in, tokens_out)
-
-
-def _claude_cli_command() -> list[str] | None:
-    import shutil
-
-    claude_path = shutil.which("claude")
-    if claude_path:
-        return [claude_path]
-    npx_path = shutil.which("npx")
-    return [npx_path, "@anthropic-ai/claude-code"] if npx_path else None
-
-
-def _run_claude_cli(
-    command: list[str], *, system: str, user: str, model: str
-) -> tuple[dict, int, int] | None:
-    import subprocess
-
-    full_prompt = (
-        f"System Prompt:\n{system}\n\n"
-        f"User Prompt:\n{user}\n\n"
-        "Return ONLY a single valid raw JSON object. Do not wrap it in markdown. "
-        "No explanation."
-    )
-    run_cmd = [
-        *command,
-        "--print",
-        full_prompt,
-        "--tools",
-        "",
-        "--permission-mode",
-        "dontAsk",
-        "--model",
-        _claude_cli_model(model),
-    ]
-    env = os.environ.copy()
-    env.pop("ANTHROPIC_API_KEY", None)
-    try:
-        result = subprocess.run(
-            run_cmd,
-            capture_output=True,
-            text=True,
-            env=env,
-            timeout=120,
-        )
-        if result.returncode != 0:
-            return None
-        raw_output = _strip_json_fence(result.stdout)
-        return (
-            _parse_json_object(raw_output, source="Claude CLI"),
-            len(system + user) // 4,
-            len(raw_output) // 4,
-        )
-    except Exception:
-        return None
-
-
-def _anthropic_cli_json(*, system: str, user: str, model: str) -> tuple[dict, int, int] | None:
-    """Use a local Claude subscription only when explicitly enabled."""
-    enabled = os.environ.get("HIOB_LLM_CLI", "").strip().lower()
-    if enabled not in {"1", "true", "yes"}:
-        return None
-    command = _claude_cli_command()
-    if command is None:
-        return None
-    return _run_claude_cli(command, system=system, user=user, model=model)
 
 
 def _anthropic_json(*, system: str, user: str, model: str, temperature: float | None = None) -> tuple[dict, int, int]:

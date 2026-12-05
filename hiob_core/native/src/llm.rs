@@ -50,7 +50,7 @@ fn _is_claude_model(model: Option<&str>) -> bool {
     model.unwrap_or("").to_lowercase().starts_with("claude")
 }
 #[pyfunction]
-fn _claude_cli_model(model: &str) -> &str {
+pub(crate) fn _claude_cli_model(model: &str) -> &str {
     let key = model.to_lowercase();
     ["opus", "sonnet", "haiku"]
         .into_iter()
@@ -58,7 +58,7 @@ fn _claude_cli_model(model: &str) -> &str {
         .unwrap_or(model)
 }
 #[pyfunction]
-fn _strip_json_fence(raw_output: &str) -> &str {
+pub(crate) fn _strip_json_fence(raw_output: &str) -> &str {
     let t = raw_output.trim();
     let t = t
         .strip_prefix("```json")
@@ -173,6 +173,7 @@ fn _llm_support(m: &Bound<'_, PyModule>) -> PyResult<()> {
     );
     crate::cache::sdk::register(m)?;
     crate::tracing::register(m)?;
+    crate::cli::register(m)?;
     crate::dispatch::register(m)?;
     crate::completion::register(m)?;
     crate::prompts::register(m)
