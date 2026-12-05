@@ -124,3 +124,82 @@ fn model_prefix_dispatch_preserves_provider_arguments() -> PyResult<()> {
         Ok(())
     })
 }
+
+#[test]
+fn cache_hits_misses_and_storage_errors() -> PyResult<()> {
+    Python::attach(|py| {
+        let runtime = py.import("hiob_core.llm_runtime")?;
+        let mock = py.import("unittest.mock")?;
+        let patch = mock.getattr("patch")?;
+        for mode in ["hit", "miss", "unavailable", "missing"] {
+            let infra = mock.call_method0("Mock")?;
+            let redis = infra.getattr("redis_client")?;
+            let get = redis.getattr("cache_get")?;
+            let set = redis.getattr("cache_set")?;
+            get.setattr("return_value", py.None())?;
+            if mode == "hit" {
+                get.setattr("return_value", r#"{"result":"cached","_tok_in":9}"#)?;
+            }
+            if mode == "unavailable" {
+                let exception = py.import("builtins")?.getattr("RuntimeError")?;
+                get.setattr("side_effect", &exception)?;
+                set.setattr("side_effect", &exception)?;
+            }
+            let modules = PyDict::new(py);
+            if mode == "missing" {
+                modules.set_item("infra", py.None())?;
+            } else {
+                modules.set_item("infra", infra)?;
+            }
+            let module_patch =
+                patch.call_method1("dict", (py.import("sys")?.getattr("modules")?, modules))?;
+            let provider = mock.call_method0("Mock")?;
+            provider.setattr("return_value", ("fresh", 3, 4))?;
+            let provider_patch = patch.call_method1("object", (&runtime, "llm_json", &provider))?;
+            let stream = py.import("io")?.call_method0("StringIO")?;
+            let stdout_patch =
+                patch.call_method1("object", (py.import("sys")?, "stdout", &stream))?;
+            let args = PyDict::new(py);
+            for (key, value) in [("model", "m"), ("user", "u"), ("system", "s")] {
+                args.set_item(key, value)?;
+            }
+            args.set_item("ttl_s", 7)?;
+            for p in [&module_patch, &provider_patch, &stdout_patch] {
+                p.call_method0("start")?;
+            }
+            let result = runtime.call_method("llm_json_cached", (), Some(&args));
+            for p in [&stdout_patch, &provider_patch, &module_patch] {
+                p.call_method0("stop")?;
+            }
+            let (body, i, o): (String, i32, i32) = result?.extract()?;
+            let log: String = stream.call_method0("getvalue")?.extract()?;
+            if mode == "hit" {
+                assert_eq!((body.as_str(), i, o), ("cached", 0, 0));
+                assert!(log.contains("HIT"));
+                provider.call_method0("assert_not_called")?;
+            } else {
+                assert_eq!((body.as_str(), i, o), ("fresh", 3, 4));
+                assert!(log.contains("MISS"));
+                provider.call_method0("assert_called_once")?;
+            }
+            if mode == "miss" {
+                assert_eq!(
+                    set.getattr("call_args")?
+                        .getattr("kwargs")?
+                        .get_item("ttl_s")?
+                        .extract::<i64>()?,
+                    7
+                );
+                assert!(get
+                    .getattr("call_args")?
+                    .getattr("args")?
+                    .get_item(0)?
+                    .eq(set.getattr("call_args")?.getattr("args")?.get_item(0)?)?);
+            }
+            if mode == "unavailable" {
+                assert!(log.contains("GET error") && log.contains("SET error"));
+            }
+        }
+        Ok(())
+    })
+}

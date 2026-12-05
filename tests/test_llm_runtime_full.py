@@ -75,12 +75,6 @@ def install_anthropic(monkeypatch: pytest.MonkeyPatch, client: ProviderClient) -
     return constructor_calls
 
 
-def install_infra(monkeypatch: pytest.MonkeyPatch, redis: Any) -> None:
-    module = ModuleType("infra")
-    module.redis_client = redis  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "infra", module)
-
-
 def test_prompt_resolution_loading_cache_and_locales(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -477,52 +471,3 @@ def test_anthropic_json_cli_api_repair_and_import_failure(
     with pytest.raises(runtime.JsonRepairError) as exc:
         runtime._anthropic_json(system="s", user="u", model="claude-opus")
     assert (exc.value.tokens_in, exc.value.tokens_out) == (6, 8)
-
-
-def test_llm_cache_hit_miss_and_fail_open(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    hit = SimpleNamespace(
-        cache_get=lambda _key: json.dumps({"result": {"hit": 1}, "_tok_in": 9}),
-        cache_set=lambda *_a, **_k: None,
-    )
-    install_infra(monkeypatch, hit)
-    assert runtime.llm_json_cached(system="s", user="u", model="m") == ({"hit": 1}, 0, 0)
-
-    stored: list[tuple[Any, ...]] = []
-    miss = SimpleNamespace(
-        cache_get=lambda _key: None,
-        cache_set=lambda *args, **kwargs: stored.append((*args, kwargs)),
-    )
-    install_infra(monkeypatch, miss)
-    monkeypatch.setattr(runtime, "llm_json", lambda **_k: ({"fresh": 1}, 3, 4))
-    assert runtime.llm_json_cached(
-        system="s", user="u", model="m", ttl_s=7, temperature=0
-    ) == ({"fresh": 1}, 3, 4)
-    assert stored[0][-1] == {"ttl_s": 7}
-
-    class BrokenRedis:
-        def cache_get(self, _key: str) -> None:
-            raise RuntimeError("get")
-
-        def cache_set(self, *_args: Any, **_kwargs: Any) -> None:
-            raise RuntimeError("set")
-
-    install_infra(monkeypatch, BrokenRedis())
-    assert runtime.llm_json_cached(system="s", user="u", model="m") == ({"fresh": 1}, 3, 4)
-    output = capsys.readouterr().out
-    assert "HIT" in output and "MISS" in output and "GET error" in output and "SET error" in output
-
-
-def test_llm_cache_missing_infra_is_fail_open(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delitem(sys.modules, "infra", raising=False)
-    real_import = builtins.__import__
-
-    def fail_infra(name: str, *args: Any, **kwargs: Any) -> Any:
-        if name == "infra":
-            raise ImportError("missing")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", fail_infra)
-    monkeypatch.setattr(runtime, "llm_json", lambda **_k: ({"direct": 1}, 1, 2))
-    assert runtime.llm_json_cached(system="s", user="u", model="m") == ({"direct": 1}, 1, 2)
