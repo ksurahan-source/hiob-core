@@ -214,3 +214,12 @@ mod root;
 
 #[cfg(feature = "python")]
 mod cli;
+
+#[cfg(feature = "python")]
+mod qwen;
+
+#[cfg(feature = "python")]
+mod claude;
+
+#[cfg(feature = "python")]
+mod runtime;

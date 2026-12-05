@@ -30,8 +30,8 @@ jobs:
       - run: cargo test --locked --manifest-path hiob_core/native/Cargo.toml
       - name: Install locked dependencies
         run: uv sync --frozen --dev
-      - name: Run tests with branch coverage
-        run: >-
-          uv run --frozen --dev --no-sync python -m pytest tests/ -q
-          --cov=hiob_core --cov-branch --cov-report=term-missing
-          --cov-report=xml:coverage.xml --cov-fail-under=100
+      - run: uv run --frozen --dev --no-sync ./test-native-sdk.sh
+      - name: Run installed SDK contracts
+        run: uv run --frozen --dev --no-sync python -m pytest tests/ -q
+      - name: Ensure production package contains only native implementations
+        run: test -z "$(git ls-files 'hiob_core/*.py' 'hiob_core/**/*.py')"
