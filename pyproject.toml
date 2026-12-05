@@ -12,12 +12,6 @@ dependencies = [
     "supabase>=2,<3",
 ]
 
-[dependency-groups]
-dev = [
-    "pytest==9.0.3",
-    "pytest-cov>=7,<8",
-]
-
 [build-system]
 requires = ["setuptools>=68", "setuptools-rust==1.14.0"]
 build-backend = "setuptools.build_meta"
