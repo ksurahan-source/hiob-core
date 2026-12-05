@@ -198,3 +198,6 @@ mod completion {
 mod stream {
     include!("parts/stream.rs");
 }
+mod claude {
+    include!("parts/claude.rs");
+}
