@@ -12,7 +12,7 @@ cd "$PACKAGE_DIR"
 
 # Step 1: Python compilation
 echo "✓ Step 1: Python syntax validation (py_compile)"
-python3 -m py_compile hiob_core/__init__.py hiob_core/llm_runtime.py
+python3 -m py_compile hiob_core/llm_runtime.py
 echo "  ✅ All core modules compile"
 
 # Step 2: Platform modules

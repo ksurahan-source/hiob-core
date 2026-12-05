@@ -208,3 +208,6 @@ mod dispatch;
 
 #[cfg(feature = "python")]
 mod tracing;
+
+#[cfg(feature = "python")]
+mod root;
