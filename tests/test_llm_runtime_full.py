@@ -378,56 +378,6 @@ def test_anthropic_vision_parse_repair_and_failure(monkeypatch: pytest.MonkeyPat
     assert (exc.value.tokens_in, exc.value.tokens_out) == (7, 9)
 
 
-def test_claude_cli_discovery_model_fences_and_process(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import shutil
-    import subprocess
-
-    monkeypatch.setattr(shutil, "which", lambda name: "/bin/claude" if name == "claude" else None)
-    assert runtime._claude_cli_command() == ["/bin/claude"]
-    monkeypatch.setattr(shutil, "which", lambda name: "/bin/npx" if name == "npx" else None)
-    assert runtime._claude_cli_command() == ["/bin/npx", "@anthropic-ai/claude-code"]
-    monkeypatch.setattr(shutil, "which", lambda _name: None)
-    assert runtime._claude_cli_command() is None
-    assert runtime._claude_cli_model("CLAUDE-OPUS-4") == "opus"
-    assert runtime._claude_cli_model("sonnet-x") == "sonnet"
-    assert runtime._claude_cli_model("haiku-x") == "haiku"
-    assert runtime._claude_cli_model("custom") == "custom"
-    assert runtime._strip_json_fence("```json\n{}\n```") == "{}"
-    assert runtime._strip_json_fence("```\n{}\n```") == "{}"
-    assert runtime._strip_json_fence(" {} ") == "{}"
-
-    calls: list[Any] = []
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "must-not-leak")
-
-    def success(command: list[str], **kwargs: Any) -> SimpleNamespace:
-        calls.append((command, kwargs))
-        assert "ANTHROPIC_API_KEY" not in kwargs["env"]
-        return SimpleNamespace(returncode=0, stdout='```json\n{"ok": 1}\n```')
-
-    monkeypatch.setattr(subprocess, "run", success)
-    result = runtime._run_claude_cli(["claude"], system="system", user="user", model="opus-x")
-    assert result[0] == {"ok": 1} and result[1:] == (2, 2)
-    monkeypatch.setattr(
-        subprocess, "run", lambda *_a, **_k: SimpleNamespace(returncode=1, stdout="")
-    )
-    assert runtime._run_claude_cli(["claude"], system="s", user="u", model="m") is None
-    monkeypatch.setattr(subprocess, "run", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("x")))
-    assert runtime._run_claude_cli(["claude"], system="s", user="u", model="m") is None
-
-
-def test_claude_cli_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("HIOB_LLM_CLI", raising=False)
-    assert runtime._anthropic_cli_json(system="s", user="u", model="m") is None
-    monkeypatch.setenv("HIOB_LLM_CLI", "YES")
-    monkeypatch.setattr(runtime, "_claude_cli_command", lambda: None)
-    assert runtime._anthropic_cli_json(system="s", user="u", model="m") is None
-    monkeypatch.setattr(runtime, "_claude_cli_command", lambda: ["claude"])
-    monkeypatch.setattr(runtime, "_run_claude_cli", lambda *_a, **_k: ({"ok": 1}, 1, 2))
-    assert runtime._anthropic_cli_json(system="s", user="u", model="m") == ({"ok": 1}, 1, 2)
-
-
 def test_anthropic_json_cli_api_repair_and_import_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

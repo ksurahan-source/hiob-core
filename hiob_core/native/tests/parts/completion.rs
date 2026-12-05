@@ -203,3 +203,138 @@ fn cache_hits_misses_and_storage_errors() -> PyResult<()> {
         Ok(())
     })
 }
+
+#[test]
+fn cli_runner_redacts_key_and_preserves_process_results() -> PyResult<()> {
+    Python::attach(|py| {
+        let rt = py.import("hiob_core.llm_runtime")?;
+        let mock = py.import("unittest.mock")?;
+        let patch = mock.getattr("patch")?;
+        let env = PyDict::new(py);
+        env.set_item("ANTHROPIC_API_KEY", "synthetic")?;
+        for (model, output) in [
+            ("CLAUDE-OPUS-4", "opus"),
+            ("sonnet-x", "sonnet"),
+            ("haiku-x", "haiku"),
+            ("custom", "custom"),
+        ] {
+            assert_eq!(
+                rt.call_method1("_claude_cli_model", (model,))?
+                    .extract::<String>()?,
+                output
+            );
+        }
+        for (status, raw, throws) in [
+            (0, "```json\n{\"ok\": 1}\n```", false),
+            (1, "", false),
+            (0, "invalid", false),
+            (0, "", true),
+        ] {
+            let stub = mock.call_method0("Mock")?;
+            let proc = stub.getattr("return_value")?;
+            proc.setattr("returncode", status)?;
+            proc.setattr("stdout", raw)?;
+            if throws {
+                stub.setattr(
+                    "side_effect",
+                    py.import("builtins")?.getattr("RuntimeError")?,
+                )?;
+            }
+            let runner = patch.call_method1("object", (py.import("subprocess")?, "run", &stub))?;
+            let secret =
+                patch.call_method1("dict", (py.import("os")?.getattr("environ")?, &env))?;
+            let args = PyDict::new(py);
+            for (k, v) in [("system", "system"), ("user", "user"), ("model", "opus-x")] {
+                args.set_item(k, v)?;
+            }
+            secret.call_method0("start")?;
+            runner.call_method0("start")?;
+            let result = rt.call_method("_run_claude_cli", (vec!["claude"],), Some(&args));
+            runner.call_method0("stop")?;
+            secret.call_method0("stop")?;
+            let kwargs = stub.getattr("call_args")?.getattr("kwargs")?;
+            assert!(!kwargs.get_item("env")?.contains("ANTHROPIC_API_KEY")?);
+            assert_eq!(kwargs.get_item("timeout")?.extract::<i64>()?, 120);
+            if raw.starts_with("```") {
+                let (body, i, o): (Bound<'_, PyDict>, i64, i64) = result?.extract()?;
+                assert_eq!(body.get_item("ok")?.unwrap().extract::<i64>()?, 1);
+                assert_eq!((i, o), (2, 2));
+            } else {
+                assert!(result?.is_none());
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn cli_discovery_and_explicit_opt_in() -> PyResult<()> {
+    Python::attach(|py| {
+        let rt = py.import("hiob_core.llm_runtime")?;
+        let mock = py.import("unittest.mock")?;
+        let patch = mock.getattr("patch")?;
+        for (claude, npx, expected) in [
+            (Some("/bin/claude"), None, vec!["/bin/claude"]),
+            (
+                None,
+                Some("/bin/npx"),
+                vec!["/bin/npx", "@anthropic-ai/claude-code"],
+            ),
+            (None, None, vec![]),
+        ] {
+            let paths = mock.call_method0("Mock")?;
+            paths.setattr("side_effect", vec![claude, npx])?;
+            let scope = patch.call_method1("object", (py.import("shutil")?, "which", paths))?;
+            scope.call_method0("start")?;
+            let result = rt.call_method0("_claude_cli_command");
+            scope.call_method0("stop")?;
+            assert_eq!(
+                result?
+                    .extract::<Option<Vec<String>>>()?
+                    .unwrap_or_default(),
+                expected
+            );
+        }
+        let args = PyDict::new(py);
+        for (key, value) in [("model", "m"), ("system", "s"), ("user", "u")] {
+            args.set_item(key, value)?;
+        }
+        for (enabled, installed, runs) in [
+            ("", true, false),
+            ("YES", false, false),
+            ("YES", true, true),
+        ] {
+            let env = PyDict::new(py);
+            env.set_item("HIOB_LLM_CLI", enabled)?;
+            let setting =
+                patch.call_method1("dict", (py.import("os")?.getattr("environ")?, env))?;
+            let which = mock.call_method0("Mock")?;
+            if installed {
+                which.setattr("return_value", vec!["claude"])?;
+            } else {
+                which.setattr("return_value", py.None())?;
+            }
+            let discovery = patch.call_method1("object", (&rt, "_claude_cli_command", &which))?;
+            let run = mock.call_method0("Mock")?;
+            run.setattr("return_value", ("ok", 1, 2))?;
+            let runner = patch.call_method1("object", (&rt, "_run_claude_cli", &run))?;
+            for p in [&setting, &discovery, &runner] {
+                p.call_method0("start")?;
+            }
+            let result = rt.call_method("_anthropic_cli_json", (), Some(&args));
+            for p in [&runner, &discovery, &setting] {
+                p.call_method0("stop")?;
+            }
+            assert_eq!(run.getattr("called")?.is_truthy()?, runs);
+            if runs {
+                assert_eq!(
+                    result?.extract::<(String, i32, i32)>()?,
+                    ("ok".into(), 1, 2)
+                );
+            } else {
+                assert!(result?.is_none());
+            }
+        }
+        Ok(())
+    })
+}
