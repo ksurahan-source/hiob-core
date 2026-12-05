@@ -196,3 +196,6 @@ mod providers;
 
 #[cfg(feature = "python")]
 mod prompts;
+
+#[cfg(feature = "python")]
+mod completion;
