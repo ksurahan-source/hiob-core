@@ -217,3 +217,6 @@ mod cli;
 
 #[cfg(feature = "python")]
 mod qwen;
+
+#[cfg(feature = "python")]
+mod claude;
