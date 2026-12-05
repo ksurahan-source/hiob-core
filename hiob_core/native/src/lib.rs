@@ -188,4 +188,6 @@ fn tariff_names_and_resolution_aliases() {
     assert_eq!(normalize_resolution(None, true), "default");
 }
 #[cfg(feature = "python")]
+mod platform;
+#[cfg(feature = "python")]
 mod providers;

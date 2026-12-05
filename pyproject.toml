@@ -40,3 +40,45 @@ path = "hiob_core/native/Cargo.toml"
 binding = "PyO3"
 features = ["python"]
 args = ["--locked"]
+
+[[tool.setuptools-rust.ext-modules]]
+target = "hiob_core.platform.brand_kit"
+path = "hiob_core/native/Cargo.toml"
+binding = "PyO3"
+features = ["python"]
+args = ["--locked"]
+
+[[tool.setuptools-rust.ext-modules]]
+target = "hiob_core.platform.client"
+path = "hiob_core/native/Cargo.toml"
+binding = "PyO3"
+features = ["python"]
+args = ["--locked"]
+
+[[tool.setuptools-rust.ext-modules]]
+target = "hiob_core.platform.notify"
+path = "hiob_core/native/Cargo.toml"
+binding = "PyO3"
+features = ["python"]
+args = ["--locked"]
+
+[[tool.setuptools-rust.ext-modules]]
+target = "hiob_core.platform.pronunciation"
+path = "hiob_core/native/Cargo.toml"
+binding = "PyO3"
+features = ["python"]
+args = ["--locked"]
+
+[[tool.setuptools-rust.ext-modules]]
+target = "hiob_core.platform.role_artifacts"
+path = "hiob_core/native/Cargo.toml"
+binding = "PyO3"
+features = ["python"]
+args = ["--locked"]
+
+[[tool.setuptools-rust.ext-modules]]
+target = "hiob_core.platform.storage"
+path = "hiob_core/native/Cargo.toml"
+binding = "PyO3"
+features = ["python"]
+args = ["--locked"]

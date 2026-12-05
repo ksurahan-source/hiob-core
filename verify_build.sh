@@ -18,16 +18,7 @@ echo "  ✅ All core modules compile"
 # Step 2: Platform modules
 echo ""
 echo "✓ Step 2: Platform modules (py_compile)"
-python3 -m py_compile \
-  hiob_core/platform/__init__.py \
-  hiob_core/platform/brand_kit.py \
-  hiob_core/platform/client.py \
-  hiob_core/platform/notify.py \
-  hiob_core/platform/placement.py \
-  hiob_core/platform/pronunciation.py \
-  hiob_core/platform/runs.py \
-  hiob_core/platform/role_artifacts.py \
-  hiob_core/platform/storage.py
+python3 -m py_compile hiob_core/platform/{__init__,placement,runs}.py
 echo "  ✅ All platform modules compile"
 
 # Step 3: Verify pyproject.toml well-formed
