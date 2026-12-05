@@ -27,11 +27,5 @@ jobs:
         with:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
-      - run: cargo test --locked --manifest-path hiob_core/native/Cargo.toml
-      - name: Install locked dependencies
-        run: uv sync --frozen --dev
-      - run: uv run --frozen --dev --no-sync ./test-native-sdk.sh
-      - name: Run installed SDK contracts
-        run: uv run --frozen --dev --no-sync python -m pytest tests/ -q
-      - name: Ensure production package contains only native implementations
-        run: test -z "$(git ls-files 'hiob_core/*.py' 'hiob_core/**/*.py')"
+      - name: Verify Rust library and installed compatibility wheel
+        run: ./verify_build.sh

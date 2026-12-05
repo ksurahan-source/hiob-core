@@ -338,3 +338,91 @@ fn cli_discovery_and_explicit_opt_in() -> PyResult<()> {
         Ok(())
     })
 }
+
+#[test]
+fn vision_request_images_credentials_and_usage() -> PyResult<()> {
+    Python::attach(|py| {
+        let rt = py.import("hiob_core.llm_runtime")?;
+        let mock = py.import("unittest.mock")?;
+        let patch = mock.getattr("patch")?;
+        for model in ["qwen-x", "gpt-x", "claude-opus"] {
+            let factory = mock.call_method0("Mock")?;
+            let create = factory
+                .getattr("return_value")?
+                .getattr("chat")?
+                .getattr("completions")?
+                .getattr("create")?;
+            let res = response(py, r#"{"seen":true}"#, 2, 3)?;
+            if model == "gpt-x" {
+                res.setattr("usage", py.None())?;
+            }
+            create.setattr("return_value", res)?;
+            let shortcut = model.starts_with("claude");
+            if shortcut {
+                factory.setattr("return_value", ("claude", 1, 2))?;
+            }
+            let hook = patch.call_method1(
+                "object",
+                (
+                    &rt,
+                    if shortcut {
+                        "_anthropic_vision_json"
+                    } else {
+                        "OpenAI"
+                    },
+                    &factory,
+                ),
+            )?;
+            let env = PyDict::new(py);
+            env.set_item("DASHSCOPE_API_KEY", "q-fixture")?;
+            env.set_item("OPENAI_API_KEY", "o-fixture")?;
+            let keys = patch.call_method1("dict", (py.import("os")?.getattr("environ")?, env))?;
+            let args = PyDict::new(py);
+            for (k, v) in [("model", model), ("system", "s"), ("user", "u")] {
+                args.set_item(k, v)?;
+            }
+            let mut urls = vec![String::new()];
+            urls.extend((0..10).map(|n| format!("u{n}")));
+            args.set_item("image_urls", urls)?;
+            keys.call_method0("start")?;
+            hook.call_method0("start")?;
+            let result = rt.call_method("llm_vision_json", (), Some(&args));
+            hook.call_method0("stop")?;
+            keys.call_method0("stop")?;
+            let kwargs = factory.getattr("call_args")?.getattr("kwargs")?;
+            if shortcut {
+                assert_eq!(
+                    result?.extract::<(String, i64, i64)>()?,
+                    ("claude".into(), 1, 2)
+                );
+                assert_eq!(kwargs.get_item("image_urls")?.len()?, 8);
+            } else {
+                let qwen = model == "qwen-x";
+                assert_eq!(kwargs.contains("base_url")?, qwen);
+                assert_eq!(
+                    kwargs.get_item("api_key")?.extract::<String>()?,
+                    if qwen { "q-fixture" } else { "o-fixture" }
+                );
+                let (body, i, o): (Bound<'_, PyDict>, i64, i64) = result?.extract()?;
+                assert!(body.get_item("seen")?.unwrap().is_truthy()?);
+                assert_eq!((i, o), if qwen { (2, 3) } else { (0, 0) });
+                let content = create
+                    .getattr("call_args")?
+                    .getattr("kwargs")?
+                    .get_item("messages")?
+                    .get_item(1)?
+                    .get_item("content")?;
+                assert_eq!(content.len()?, 9);
+                assert_eq!(
+                    content
+                        .get_item(8)?
+                        .get_item("image_url")?
+                        .get_item("url")?
+                        .extract::<String>()?,
+                    "u7"
+                );
+            }
+        }
+        Ok(())
+    })
+}

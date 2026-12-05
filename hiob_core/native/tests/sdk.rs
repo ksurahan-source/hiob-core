@@ -201,3 +201,6 @@ mod stream {
 mod claude {
     include!("parts/claude.rs");
 }
+mod extras {
+    include!("parts/extras.rs");
+}
