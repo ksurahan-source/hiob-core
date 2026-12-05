@@ -96,6 +96,10 @@ class FakeClient:
         self.counters: defaultdict[str, int] = defaultdict(int)
         self.fail_insert_once: str | None = None
 
+    def rpc(self, name, values):
+        assert name == "set_run_attr"
+        return SimpleNamespace(execute=lambda: self.calls.append((name, values)))
+
     def next_id(self, table: str) -> str:
         self.counters[table] += 1
         return f"{table}-{self.counters[table]}"
@@ -421,7 +425,10 @@ def test_production_job_lifecycle_and_completion_gate() -> None:
 
     required_ok = {kind: "succeeded" for kind in runs.REQUIRED_PRODUCTION_WORK_KINDS}
     assert runs.maybe_mark_run_produced(jobs({**required_ok, "caption": "running"}), "r") == {}
-    assert runs.maybe_mark_run_produced(jobs({**required_ok, "music": "failed"}), "r") == {}
+    failed = jobs({**required_ok, "music": "failed"})
+    assert runs.maybe_mark_run_produced(failed, "r")["script_status"] == "failed"
+    for state in ("cancelled", "skipped", "unknown"):
+        assert runs.maybe_mark_run_produced(jobs({**required_ok, "music": state}), "r") == {}
     complete = jobs({**required_ok, "title_style": "skipped"})
     assert runs.maybe_mark_run_produced(complete, "r")["script_status"] == "produced"
 

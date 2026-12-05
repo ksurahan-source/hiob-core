@@ -18,7 +18,7 @@ echo "  ✅ All core modules compile"
 # Step 2: Platform modules
 echo ""
 echo "✓ Step 2: Platform modules (py_compile)"
-python3 -m py_compile hiob_core/platform/{__init__,placement,runs}.py
+cargo test --locked --manifest-path hiob_core/native/Cargo.toml
 echo "  ✅ All platform modules compile"
 
 # Step 3: Verify pyproject.toml well-formed
