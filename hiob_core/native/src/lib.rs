@@ -193,3 +193,6 @@ mod llm;
 mod platform;
 #[cfg(feature = "python")]
 mod providers;
+
+#[cfg(feature = "python")]
+mod prompts;
