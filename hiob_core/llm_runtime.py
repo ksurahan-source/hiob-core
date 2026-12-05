@@ -7,7 +7,6 @@ upgrades (P1–P3) testable in one place.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import time
@@ -21,6 +20,7 @@ from ._llm_support import (
     load_prompt,
     load_localized_prompt,
     resolve_model,
+    llm_json_cached,
     _usage_tokens,
     _completion_result,
     _stream_chunk_content,
@@ -547,45 +547,3 @@ def _anthropic_json(*, system: str, user: str, model: str, temperature: float | 
 # ── Deterministic LLM call cache (classification / guardrail / OCR callers only) ──
 
 _CACHE_TTL_DEFAULT = 3600  # 1 hour
-
-
-def llm_json_cached(
-    *,
-    system: str,
-    user: str,
-    model: str,
-    ttl_s: int = _CACHE_TTL_DEFAULT,
-    temperature: float | None = None,
-) -> tuple[dict, int, int]:
-    """Cached wrapper for llm_json using sha256(model+system+user) as key.
-
-    ONLY for deterministic callers (classification, intent interpretation, OCR/doc
-    parsing, URL extraction). NEVER use for creative calls (scriptwriter, visuals).
-    Fail-open: any cache error falls through to a direct LLM call.
-    Logs [cache] HIT/MISS for observability.
-    """
-    raw_key = f"{model}:{system}:{user}"
-    cache_key = "llm:" + hashlib.sha256(raw_key.encode()).hexdigest()
-
-    try:
-        from infra import redis_client  # lazy — avoids circular import at module load
-
-        cached_str = redis_client.cache_get(cache_key)
-        if cached_str is not None:
-            hit = json.loads(cached_str)
-            saved = hit.get("_tok_in", 0)
-            print(f"[cache] HIT key={cache_key[4:20]}... saved~{saved} tok (model={model})")
-            return hit["result"], 0, 0
-    except Exception as exc:
-        print(f"[cache] GET error (fail-open): {type(exc).__name__}: {str(exc)[:120]}")
-
-    result, tin, tout = llm_json(system=system, user=user, model=model, temperature=temperature)
-    print(f"[cache] MISS key={cache_key[4:20]}... stored {tin} tok (model={model})")
-
-    try:
-        payload = json.dumps({"result": result, "_tok_in": tin, "_tok_out": tout})
-        redis_client.cache_set(cache_key, payload, ttl_s=ttl_s)
-    except Exception as exc:
-        print(f"[cache] SET error (non-fatal): {type(exc).__name__}: {str(exc)[:120]}")
-
-    return result, tin, tout
