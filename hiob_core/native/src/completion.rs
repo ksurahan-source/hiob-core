@@ -4,7 +4,7 @@ use pyo3::{
     types::PyDict,
 };
 
-fn attr<'p>(v: &Bound<'p, PyAny>, name: &str) -> PyResult<Option<Bound<'p, PyAny>>> {
+pub(crate) fn attr<'p>(v: &Bound<'p, PyAny>, name: &str) -> PyResult<Option<Bound<'p, PyAny>>> {
     match v.getattr(name) {
         Ok(value) => Ok(Some(value)),
         Err(err) if err.is_instance_of::<PyAttributeError>(v.py()) => Ok(None),
@@ -13,7 +13,7 @@ fn attr<'p>(v: &Bound<'p, PyAny>, name: &str) -> PyResult<Option<Bound<'p, PyAny
 }
 
 #[pyfunction]
-fn _usage_tokens(usage: &Bound<'_, PyAny>) -> PyResult<(i64, i64)> {
+pub(crate) fn _usage_tokens(usage: &Bound<'_, PyAny>) -> PyResult<(i64, i64)> {
     let count = |name| -> PyResult<i64> {
         if let Some(value) = attr(usage, name)? {
             if value.is_truthy()? {

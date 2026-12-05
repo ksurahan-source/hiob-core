@@ -23,6 +23,8 @@ from ._llm_support import (
     _claude_cli_command,
     _run_claude_cli,
     _anthropic_cli_json,
+    _qwen_json,
+    _qwen_repair_result,
     _langfuse,
     langfuse_log,
     llm_json,
@@ -130,71 +132,6 @@ def _anthropic_repair_json_text(client: Any, *, model: str, raw: str) -> tuple[d
 
 _LANGFUSE_CLIENT = None
 _LANGFUSE_INIT_TRIED = False
-
-
-def _qwen_repair_result(
-    client: OpenAI,
-    *,
-    model: str,
-    raw: str,
-    tokens_in: int,
-    tokens_out: int,
-) -> tuple[dict, int, int]:
-    response = client.chat.completions.create(
-        **_chat_kwargs(
-            system=(
-                "You repair malformed JSON. Return only one syntactically valid JSON object. "
-                "Do not add markdown, explanation, comments, or fields not implied by the input."
-            ),
-            user=(
-                "Repair this malformed JSON object so json.loads can parse it. "
-                "Preserve Korean text and field names exactly where possible.\n\n" + raw
-            ),
-            model=model,
-            temperature=0,
-            extra_body={"enable_thinking": False},
-        )
-    )
-    repaired_raw = response.choices[0].message.content or "{}"
-    repair_in, repair_out = _usage_tokens(getattr(response, "usage", None))
-    try:
-        parsed = _parse_json_object(repaired_raw, source="Qwen JSON repair")
-    except (json.JSONDecodeError, ValueError) as exc:
-        raise JsonRepairError(
-            "Qwen JSON repair failed to return a valid JSON object",
-            tokens_in=tokens_in + repair_in,
-            tokens_out=tokens_out + repair_out,
-        ) from exc
-    return parsed, tokens_in + repair_in, tokens_out + repair_out
-
-
-def _qwen_json(
-    *, system: str, user: str, model: str, temperature: float | None
-) -> tuple[dict, int, int]:
-    client = _provider_client(
-        model,
-        purpose="llm_json",
-        base_url=os.environ.get("QWEN_OPENAI_BASE", _QWEN_OPENAI_BASE),
-    )
-    response = client.chat.completions.create(**_chat_kwargs(
-        system=system,
-        user=user,
-        model=model,
-        temperature=temperature,
-        extra_body={"enable_thinking": False},
-    ))
-    raw = response.choices[0].message.content or "{}"
-    tokens_in, tokens_out = _usage_tokens(getattr(response, "usage", None))
-    try:
-        return _parse_json_object(raw, source="Qwen completion"), tokens_in, tokens_out
-    except json.JSONDecodeError:
-        return _qwen_repair_result(
-            client,
-            model=model,
-            raw=raw,
-            tokens_in=tokens_in,
-            tokens_out=tokens_out,
-        )
 
 
 def _anthropic_vision_json(*, system: str, user: str, image_urls: list[str], model: str) -> tuple[dict, int, int]:
