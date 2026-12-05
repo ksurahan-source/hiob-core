@@ -9,3 +9,6 @@ build/
 coverage.xml
 htmlcov/
 .venv/
+target/
+*.so
+*.pyd

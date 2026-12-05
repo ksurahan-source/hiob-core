@@ -19,10 +19,17 @@ dev = [
 ]
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=68", "setuptools-rust==1.14.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["hiob_core*"]
 exclude = ["*.tests", "*.tests.*"]
+
+[[tool.setuptools-rust.ext-modules]]
+target = "hiob_core.engine_cost_sim"
+path = "hiob_core/native/Cargo.toml"
+binding = "PyO3"
+features = ["python"]
+args = ["--locked"]
