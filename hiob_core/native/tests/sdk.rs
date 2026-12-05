@@ -189,3 +189,6 @@ mod registry {
 mod prompt {
     include!("parts/prompt.rs");
 }
+mod platform {
+    include!("parts/platform.rs");
+}
