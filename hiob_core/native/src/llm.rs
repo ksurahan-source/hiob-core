@@ -171,5 +171,5 @@ fn _llm_support(m: &Bound<'_, PyModule>) -> PyResult<()> {
         _chat_messages,
         _chat_kwargs
     );
-    Ok(())
+    crate::prompts::register(m)
 }

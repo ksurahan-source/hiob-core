@@ -11,12 +11,16 @@ import hashlib
 import json
 import os
 import time
-from pathlib import Path
 from typing import Any, Callable
 
 from openai import OpenAI
 
 from ._llm_support import (
+    _is_usable_dir,
+    _resolve_prompt_dir,
+    load_prompt,
+    load_localized_prompt,
+    resolve_model,
     estimate_cost_cents,
     cost_line_item,
     _is_claude_model,
@@ -40,116 +44,15 @@ _GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai/"
 # Prompt loading — prompts live in git, not in DB.
 # --------------------------------------------------------------------
 
-def _is_usable_dir(path: Path) -> bool:
-    """True if path is a directory. Permission denied / I/O errors → False.
-
-    GitHub Actions Ubuntu runners raise PermissionError on ``Path('/root/…').is_dir()``
-    (not a soft False). Import-time probe must never kill the process.
-    """
-    try:
-        return path.is_dir()
-    except OSError:
-        return False
-
-
-def _resolve_prompt_dir() -> Path:
-    """Locate the prompts dir across environments (this package is imported from many roots):
-    HIOB_PROMPT_DIR override → Modal image /root/prompts → walk up to apps/modal/prompts (local).
-
-    Never raises on unreadable paths (GitHub hosted runners cannot stat /root).
-    """
-    env = os.environ.get("HIOB_PROMPT_DIR")
-    if env and _is_usable_dir(Path(env)):
-        return Path(env)
-    root_prompts = Path("/root/prompts")  # Modal image: prompts copied here at build
-    if _is_usable_dir(root_prompts):
-        return root_prompts
-    for parent in Path(__file__).resolve().parents:  # local/dev: find the repo's apps/modal/prompts
-        cand = parent / "apps" / "modal" / "prompts"
-        if _is_usable_dir(cand):
-            return cand
-    # Default path may not exist or may be unreadable; load_prompt fails soft.
-    return root_prompts
-
-
 _PROMPT_DIR = _resolve_prompt_dir()
 _PROMPT_CACHE: dict[str, str] = {}
 
 
-def load_prompt(name: str) -> str:
-    """Read `apps/modal/prompts/<name>.txt`. Falls back to empty string
-    so a missing prompt doesn't kill a run."""
-    if name in _PROMPT_CACHE:
-        return _PROMPT_CACHE[name]
-    path = _PROMPT_DIR / f"{name}.txt"
-    try:
-        text = path.read_text(encoding="utf-8").strip()
-    except OSError:
-        # FileNotFoundError, PermissionError, etc. — fail soft
-        text = ""
-    _PROMPT_CACHE[name] = text
-    return text
-
-
-def load_localized_prompt(name: str, locale: str | None) -> str:
-    """Locale-aware prompt load (i18n Phase 0 extension point): prefer
-    `<name>_<locale>.txt`, fall back to the base `<name>.txt`.
-
-    Phase 0 ships no localized prompt files, so every locale falls back to the
-    base prompt and stays byte-identical. Phase 1+ drops in `scriptwriter_zh.txt`
-    etc. and existing `load_prompt` callers opt in by switching to this helper."""
-    code = str(locale or "").strip().lower()
-    if code:
-        localized = load_prompt(f"{name}_{code}")
-        if localized:
-            return localized
-    return load_prompt(name)
-
-
-# --------------------------------------------------------------------
-# Model routing — tier → concrete model id via ENV.
-# --------------------------------------------------------------------
-
-# Tier → (env var, default model). Provider-agnostic: llm_json() dispatches to
-# Anthropic vs OpenAI by model-name prefix, so a tier can point at any model.
-# Defaults are Claude-first, routed by seniority of judgment:
-#   premium = Opus 4.8 (creative brain) · default = Sonnet 4.6 · cheap = Haiku 4.5.
-# Set HIOB_*_MODEL in the Modal secret to override without a code change.
-# QWEN 3티어 전략 (founder 2026-07-03 D-46 — "작은 모델뿐이라 어디에 뭘 쓸지 전략적으로"):
-#   premium = qwen3.7-max   (600rpm·1M tpm)   — 창의 대작업: 대본·아트·마케터·편집장·팀장·사운드
-#                                               (릴당 ~8콜, TPM 수학상 동시 5-6릴까지 안전)
-#   default = qwen3.7-plus  (15,000rpm·5M tpm) — 워크호스: PD·리서처·비주얼에디터 + 비전 겸용
-#   cheap   = qwen3.6-flash (15,000rpm·10M tpm)— 대량 경량: QA·선곡 판단·헬퍼 배치
-# Claude/GPT 복귀는 env 오버라이드만 (코드 기본은 Qwen 단일).
 TIER_ENV = {
     "cheap":   ("HIOB_CHEAP_MODEL",   "qwen3.6-flash"),
     "default": ("HIOB_DEFAULT_MODEL", _QWEN_PLUS_MODEL),
     "premium": ("HIOB_PREMIUM_MODEL", "qwen3.7-max"),
 }
-
-
-def resolve_model(role_row: dict | None) -> tuple[str, str]:
-    """Pick the model for this role. Returns (model_id, tier_label).
-
-    Resolution order:
-      1. agent_role.attributes.model_override (explicit pin)
-      2. agent_role.model_tier → ENV
-      3. agent_role.default_model (legacy column)
-      4. fallback to HIOB_DEFAULT_MODEL (Sonnet 4.6)
-    """
-    if not role_row:
-        return os.environ.get("HIOB_DEFAULT_MODEL", _QWEN_PLUS_MODEL), "default"
-
-    attrs = role_row.get("attributes") or {}
-    if isinstance(attrs, dict) and attrs.get("model_override"):
-        return str(attrs["model_override"]), "override"
-
-    tier_value = role_row.get("model_tier")
-    if not tier_value and role_row.get("default_model"):
-        return str(role_row["default_model"]), "legacy"
-    tier = (tier_value or "default").lower()
-    env_key, default_model = TIER_ENV.get(tier, TIER_ENV["default"])
-    return os.environ.get(env_key, default_model), tier
 
 
 class JsonRepairError(ValueError):
