@@ -175,6 +175,7 @@ fn _llm_support(m: &Bound<'_, PyModule>) -> PyResult<()> {
     crate::tracing::register(m)?;
     crate::cli::register(m)?;
     crate::qwen::register(m)?;
+    crate::claude::register(m)?;
     crate::dispatch::register(m)?;
     crate::completion::register(m)?;
     crate::prompts::register(m)

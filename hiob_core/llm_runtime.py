@@ -25,6 +25,9 @@ from ._llm_support import (
     _anthropic_cli_json,
     _qwen_json,
     _qwen_repair_result,
+    _anthropic_json,
+    _anthropic_vision_json,
+    _anthropic_repair_json_text,
     _langfuse,
     langfuse_log,
     llm_json,
@@ -79,165 +82,8 @@ class JsonRepairError(ValueError):
         self.tokens_out = int(tokens_out or 0)
 
 
-def _anthropic_repair_json_text(client: Any, *, model: str, raw: str) -> tuple[dict, int, int]:
-    """Repair a malformed Claude JSON response once.
-
-    Claude usually obeys the raw-JSON instruction, but long script payloads can
-    occasionally miss a comma or trailing brace. A single deterministic repair
-    pass is cheaper and safer than failing a live production job.
-    """
-    resp = client.messages.create(
-        model=model,
-        max_tokens=int(os.environ.get("ANTHROPIC_MAX_TOKENS", "16000")),
-        temperature=0,
-        system=(
-            "You repair malformed JSON. Return only one syntactically valid JSON object. "
-            "Do not add markdown, explanation, comments, or fields that are not implied by the input."
-        ),
-        messages=[{
-            "role": "user",
-            "content": (
-                "Repair this malformed JSON object so json.loads can parse it. "
-                "Preserve Korean text and field names exactly where possible.\n\n"
-                + (raw or "")
-            ),
-        }],
-    )
-    repaired_parts: list[str] = []
-    for block in resp.content:
-        if getattr(block, "type", None) == "text":
-            repaired_parts.append(getattr(block, "text", ""))
-    usage = getattr(resp, "usage", None)
-    repair_in = int(getattr(usage, "input_tokens", 0) or 0)
-    repair_out = int(getattr(usage, "output_tokens", 0) or 0)
-    repaired_raw = "".join(repaired_parts)
-    try:
-        parsed = _parse_json_object(repaired_raw, source="Claude JSON repair")
-    except (json.JSONDecodeError, ValueError) as exc:
-        raise JsonRepairError(
-            "Claude JSON repair failed to return a valid JSON object",
-            tokens_in=repair_in,
-            tokens_out=repair_out,
-        ) from exc
-    return (
-        parsed,
-        repair_in,
-        repair_out,
-    )
-
-
-# --------------------------------------------------------------------
-# Langfuse tracing — graceful no-op when keys missing.
-# --------------------------------------------------------------------
-
 _LANGFUSE_CLIENT = None
 _LANGFUSE_INIT_TRIED = False
 
-
-def _anthropic_vision_json(*, system: str, user: str, image_urls: list[str], model: str) -> tuple[dict, int, int]:
-    """Claude VISION via URL image sources (the bucket is public-read). Lets Opus SEE the brand's
-    real images and return JSON — so the brain itself reads the folder (LOOP_STUDIO APPLY#3)."""
-    try:
-        from anthropic import Anthropic  # type: ignore
-    except Exception as exc:  # pragma: no cover
-        raise RuntimeError("anthropic package is required for Claude models") from exc
-    from hiob_core.model_providers import require_llm_api_key
-    client = Anthropic(api_key=require_llm_api_key(model, purpose="llm_vision_json"))
-    content: list[dict] = [{"type": "text", "text": user}]
-    for url in image_urls:
-        content.append({"type": "image", "source": {"type": "url", "url": url}})
-    client = client.with_options(
-        timeout=float(os.environ.get("ANTHROPIC_TIMEOUT_S", "300")),
-        max_retries=int(os.environ.get("ANTHROPIC_MAX_RETRIES", "1")),
-    )
-    resp = client.messages.create(
-        model=model,
-        max_tokens=int(os.environ.get("ANTHROPIC_MAX_TOKENS", "16000")),
-        system=f"{system}\n\nReturn only one valid JSON object. Do not wrap it in markdown.",
-        messages=[{"role": "user", "content": content}],
-    )
-    raw_parts: list[str] = []
-    for block in resp.content:
-        if getattr(block, "type", None) == "text":
-            raw_parts.append(getattr(block, "text", ""))
-    usage = getattr(resp, "usage", None)
-    raw = "".join(raw_parts)
-    tokens_in = int(getattr(usage, "input_tokens", 0) or 0)
-    tokens_out = int(getattr(usage, "output_tokens", 0) or 0)
-    try:
-        parsed = _parse_json_object(raw, source="Claude vision")
-    except json.JSONDecodeError:
-        try:
-            parsed, repair_in, repair_out = _anthropic_repair_json_text(client, model=model, raw=raw)
-        except JsonRepairError as exc:
-            raise JsonRepairError(
-                str(exc),
-                tokens_in=tokens_in + exc.tokens_in,
-                tokens_out=tokens_out + exc.tokens_out,
-            ) from exc
-        tokens_in += repair_in
-        tokens_out += repair_out
-    return (parsed, tokens_in, tokens_out)
-
-
-def _anthropic_json(*, system: str, user: str, model: str, temperature: float | None = None) -> tuple[dict, int, int]:
-    # Try using local subscription-based Claude CLI first to avoid API billing
-    cli_res = _anthropic_cli_json(system=system, user=user, model=model)
-    if cli_res is not None:
-        return cli_res
-
-    # Fallback to standard Anthropic SDK API billing
-    try:
-        from anthropic import Anthropic  # type: ignore
-    except Exception as exc:
-        raise RuntimeError("anthropic package is required for Claude models") from exc
-    # Bound a stuck call. An untimed messages.create() (SDK default ~10min ×
-    # retries) was the "기획서 작성 중… neverends" hang: a hung Opus draft blocked
-    # the whole script-candidates job, so the studio spun until its poll timeout.
-    # Opus drafts can legitimately take 2-3 min, so default 300s with a single
-    # retry — a genuine hang fails fast enough for the studio to surface it.
-    from hiob_core.model_providers import require_llm_api_key
-    client = Anthropic(
-        api_key=require_llm_api_key(model, purpose="llm_json"),
-        timeout=float(os.environ.get("ANTHROPIC_TIMEOUT_S", "300")),
-        max_retries=int(os.environ.get("ANTHROPIC_MAX_RETRIES", "1")),
-    )
-    kwargs = {
-        "model": model,
-        "max_tokens": int(os.environ.get("ANTHROPIC_MAX_TOKENS", "16000")),
-        "system": (
-            f"{system}\n\n"
-            "Return only one valid JSON object. Do not wrap it in markdown."
-        ),
-        "messages": [{"role": "user", "content": user}],
-    }
-    if temperature is not None:
-        kwargs["temperature"] = temperature
-    resp = client.messages.create(**kwargs)
-    raw_parts: list[str] = []
-    for block in resp.content:
-        if getattr(block, "type", None) == "text":
-            raw_parts.append(getattr(block, "text", ""))
-    usage = getattr(resp, "usage", None)
-    raw = "".join(raw_parts)
-    tokens_in = int(getattr(usage, "input_tokens", 0) or 0)
-    tokens_out = int(getattr(usage, "output_tokens", 0) or 0)
-    try:
-        parsed = _parse_json_object(raw, source="Claude completion")
-    except json.JSONDecodeError:
-        try:
-            parsed, repair_in, repair_out = _anthropic_repair_json_text(client, model=model, raw=raw)
-        except JsonRepairError as exc:
-            raise JsonRepairError(
-                str(exc),
-                tokens_in=tokens_in + exc.tokens_in,
-                tokens_out=tokens_out + exc.tokens_out,
-            ) from exc
-        tokens_in += repair_in
-        tokens_out += repair_out
-    return (parsed, tokens_in, tokens_out)
-
-
-# ── Deterministic LLM call cache (classification / guardrail / OCR callers only) ──
 
 _CACHE_TTL_DEFAULT = 3600  # 1 hour
