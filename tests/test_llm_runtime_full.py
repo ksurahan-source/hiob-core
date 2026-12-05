@@ -264,55 +264,6 @@ def test_provider_routes_reject_non_object_json(monkeypatch: pytest.MonkeyPatch)
         )
 
 
-def test_openai_streaming_success_callback_failure_and_empty(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    chunks = [
-        SimpleNamespace(
-            choices=[SimpleNamespace(delta=SimpleNamespace(content='{"a":'))], usage=None
-        ),
-        SimpleNamespace(choices=[], usage=None),
-        SimpleNamespace(
-            choices=[SimpleNamespace(delta=SimpleNamespace(content="1}"))],
-            usage=SimpleNamespace(prompt_tokens=9, completion_tokens=10),
-        ),
-    ]
-    client = ProviderClient(chunks)
-    times = iter([1.0, 1.1])
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: next(times))
-    partials: list[str] = []
-    assert runtime._openai_stream_json(
-        client, system="s", user="u", model="gpt", on_partial=partials.append, temperature=None
-    ) == ({"a": 1}, 9, 10)
-    assert partials == ['{"a":']
-
-    failing_client = ProviderClient(
-        [SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="{}"))], usage=None)]
-    )
-    monkeypatch.setattr(runtime.time, "monotonic", lambda: 2.0)
-
-    def fail_callback(_text: str) -> None:
-        raise RuntimeError("ignore")
-
-    assert runtime._openai_stream_json(
-        failing_client,
-        system="s",
-        user="u",
-        model="gpt",
-        on_partial=fail_callback,
-        temperature=None,
-    ) == ({}, 0, 0)
-    empty_client = ProviderClient([])
-    assert runtime._openai_stream_json(
-        empty_client,
-        system="s",
-        user="u",
-        model="gpt",
-        on_partial=lambda _x: None,
-        temperature=None,
-    ) == ({}, 0, 0)
-
-
 def test_openai_stream_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
     client = ProviderClient([])
     monkeypatch.setattr(runtime, "_provider_client", lambda *_a, **_k: client)

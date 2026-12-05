@@ -195,3 +195,6 @@ mod platform {
 mod completion {
     include!("parts/completion.rs");
 }
+mod stream {
+    include!("parts/stream.rs");
+}
